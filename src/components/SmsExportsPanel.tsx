@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, CloudOff, CloudUpload, Copy, Download, FileSpreadsheet, MessageSquareText, Plus, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react';
+import { Check, CloudOff, CloudUpload, Copy, Download, FileSpreadsheet, MessageCircle, MessageSquareText, Plus, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react';
 import { shortTime } from '../lib/dates';
 import { sanitizePhoneInput, validatePhone, validateStudentName } from '../lib/validation';
 import type { ShikshaStore } from '../store/useShikshaStore';
@@ -12,6 +12,11 @@ function formatPhone(raw: string): string {
 
 function smsHref(item: SmsItem): string {
   return `sms:${formatPhone(item.phone)}?body=${encodeURIComponent(item.text)}`;
+}
+
+function whatsappHref(item: SmsItem): string {
+  const digits = formatPhone(item.phone).replace(/^\+/, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(item.text)}`;
 }
 
 /**
@@ -51,9 +56,19 @@ function SmsCard({ item, store }: { item: SmsItem; store: ShikshaStore }) {
         {LANG_LABEL[item.lang]} · {shortTime(item.createdAt)}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <a href={smsHref(item)} onClick={() => store.markSmsSent(item.id)} className="btn-primary">
+        <a
+          href={whatsappHref(item)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => store.markSmsSent(item.id)}
+          className="btn-primary"
+        >
+          <MessageCircle size={16} aria-hidden />
+          {sent ? 'WhatsApp again' : 'Send via WhatsApp'}
+        </a>
+        <a href={smsHref(item)} onClick={() => store.markSmsSent(item.id)} className="btn-ghost">
           <Send size={16} aria-hidden />
-          {sent ? 'Open again' : 'Open in SMS app'}
+          {sent ? 'SMS app' : 'Open in SMS app'}
         </a>
         <button
           type="button"

@@ -27,11 +27,14 @@ export interface HeardMeta {
 export interface VoiceState {
   engine: VoiceEngine;
   phase: VoicePhase;
+  awake: boolean;
+  browserSupported: boolean;
   level: number;
   interim: string;
   error: string | null;
   lastMeta: HeardMeta | null;
   toggle: () => void;
+  stop: () => void;
 }
 
 export function envWisprKey(): string {
@@ -39,7 +42,13 @@ export function envWisprKey(): string {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-export function useVoice(opts: { wisprKey: string; micLang: string; onText: (text: string, meta: HeardMeta) => void }): VoiceState {
+export function useVoice(opts: {
+  wisprKey: string;
+  micLang: string;
+  wakeMode?: boolean;
+  onWake?: () => void;
+  onText: (text: string, meta: HeardMeta) => void;
+}): VoiceState {
   const key = opts.wisprKey.trim() || envWisprKey();
   const [transcribing, setTranscribing] = useState(false);
   const [wisprError, setWisprError] = useState<string | null>(null);
@@ -65,11 +74,20 @@ export function useVoice(opts: { wisprKey: string; micLang: string; onText: (tex
       .finally(() => setTranscribing(false));
   });
 
-  const browser = useSpeechRecognition(opts.micLang, (text, conf) => {
-    emit(text, { engine: 'browser', latencyMs: null, path: null, confidence: conf > 0 ? conf : null, audioMs: performance.now() - startedAt.current });
-  });
+  const browser = useSpeechRecognition(
+    opts.micLang,
+    (text, conf) => {
+      emit(text, { engine: 'browser', latencyMs: null, path: null, confidence: conf > 0 ? conf : null, audioMs: performance.now() - startedAt.current });
+    },
+    { wakeMode: opts.wakeMode, onWake: opts.onWake },
+  );
 
-  const engine: VoiceEngine = key ? 'wispr' : browser.supported ? 'browser' : 'none';
+  const engine: VoiceEngine = opts.wakeMode && browser.supported ? 'browser' : key ? 'wispr' : browser.supported ? 'browser' : 'none';
+
+  const stop = useCallback(() => {
+    if (recorder.recording) recorder.stop();
+    if (browser.listening) browser.stop();
+  }, [browser, recorder]);
 
   const toggle = useCallback(() => {
     setWisprError(null);
@@ -87,10 +105,13 @@ export function useVoice(opts: { wisprKey: string; micLang: string; onText: (tex
   return {
     engine,
     phase,
+    awake: browser.awake,
+    browserSupported: browser.supported,
     level: engine === 'wispr' ? recorder.level : browser.listening ? 0.5 : 0,
     interim: engine === 'browser' ? browser.interim : '',
     error: engine === 'wispr' ? (recorder.error ?? wisprError) : browser.error,
     lastMeta,
     toggle,
+    stop,
   };
 }

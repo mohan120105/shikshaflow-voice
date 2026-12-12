@@ -1,7 +1,7 @@
 import type { Workbook } from '../types';
 import { normName } from './fuzzy';
 import { parseWithGroq } from './groqParser';
-import { detectCommand, parseLocal, type ParserContext } from './localParser';
+import { detectCommand, parseLocal, stripWakePhrase, type ParserContext } from './localParser';
 import { assessSignal } from './noise';
 import { buildRoster } from './planner';
 import { inspectWorkbook, normHeader, type WorkbookSchema } from './schema';
@@ -31,6 +31,7 @@ export interface PipelineInput {
 
 export type PipelineResult =
   | { kind: 'noise'; trace: TraceStep[] }
+  | { kind: 'wake'; trace: TraceStep[] }
   | { kind: 'command'; command: AgentCommand; trace: TraceStep[] }
   | { kind: 'empty'; trace: TraceStep[] }
   | { kind: 'staged'; intent: ParsedIntent; source: ParserSource; notice: string | null; trace: TraceStep[] };
@@ -51,7 +52,12 @@ export function buildParserContext(workbook: Workbook, schema: WorkbookSchema): 
 
 export async function runPipeline(input: PipelineInput): Promise<PipelineResult> {
   const trace: TraceStep[] = [];
-  const transcript = input.transcript.trim();
+  const { remainder } = stripWakePhrase(input.transcript);
+  const transcript = remainder.trim();
+  if (!transcript) {
+    trace.push({ id: 'noise', label: 'Wake phrase', detail: 'Heard wake word — waiting for command', status: 'ok' });
+    return { kind: 'wake', trace };
+  }
 
   // 1. Noise gate
   const signal = assessSignal(transcript, input.noiseDb, input.confidence);

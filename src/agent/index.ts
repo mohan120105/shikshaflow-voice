@@ -4,7 +4,7 @@ export type { PipelineInput, PipelineResult } from './pipeline';
 export { buildPlan, applyFix, buildRoster } from './planner';
 export type { PlanOptions } from './planner';
 export { applyPlan, applyUndo } from './commit';
-export { parseLocal, detectCommand, detectLanguage } from './localParser';
+export { parseLocal, detectCommand, detectLanguage, stripWakePhrase } from './localParser';
 export { resolveSpokenReply } from './voiceReply';
 export { splitByClass } from './multiClass';
 export type { ClassSegment } from './multiClass';

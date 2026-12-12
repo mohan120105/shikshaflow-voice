@@ -544,6 +544,7 @@ export function useShikshaStore() {
     }
     const result = applyUndo(workbook, record);
     setWorkbook(result.workbook);
+    recordTodayFor(activeClassLabel, result.workbook);
     for (const other of record.otherClasses ?? []) {
       const wb = loadClassWorkbook(other.label);
       if (!wb) continue;
@@ -622,10 +623,38 @@ export function useShikshaStore() {
         say(phrase('noisy', voiceLang.current));
         return;
       }
+      if (result.kind === 'wake') {
+        if (!staged) setPipelineTrace(result.trace);
+        setBanner({
+          tone: 'info',
+          title: 'ShikshaFlow is listening',
+          text: 'Say your update, e.g. “Ravi Kumar absent, MDM 11” or “Confirm”.',
+        });
+        say('Boliye');
+        return;
+      }
       if (result.kind === 'command') {
         if (result.command === 'confirm') confirmStaged();
         else if (result.command === 'undo') undoLast();
-        else if (staged) discardStaged();
+        else if (result.command === 'send_sms') {
+          const queuedCount = smsQueue.filter((m) => m.status === 'Queued').length;
+          if (queuedCount === 0) {
+            if (staged && plan && plan.smsDrafts.length > 0) {
+              setBanner({
+                tone: 'info',
+                title: 'Confirm first to queue SMS',
+                text: 'Say “Confirm” to save the staged update and queue the parent messages, then say “Send messages”.',
+              });
+              say('Please confirm the staged update first.');
+            } else {
+              showToast('No queued messages to send.', 'info');
+              say('There are no queued messages.');
+            }
+          } else {
+            markAllSmsSent();
+            setActiveTab(SMS_TAB);
+          }
+        } else if (staged) discardStaged();
         else showToast('Nothing to cancel.', 'info');
         return;
       }
@@ -1341,6 +1370,44 @@ export function useShikshaStore() {
     },
     [showToast],
   );
+  const queueClassBroadcast = useCallback(
+    (text: string, lang: Lang, label = 'Homework'): number => {
+      const sheet = workbook.sheets.find((s) => s.name === 'Attendance');
+      const rows = sheet?.rows ?? [];
+      const createdAt = toTimestamp(new Date());
+      const commitId = uid('hw');
+      const items: SmsItem[] = [];
+      for (const r of rows) {
+        const studentName = String(r.Student_Name ?? '').trim();
+        const phone = String(r.Parent_Phone ?? '').trim();
+        if (!studentName || !phone) continue;
+        items.push({
+          id: uid('sms'),
+          commitId,
+          studentName,
+          roll: String(r.Roll_No ?? ''),
+          phone,
+          lang,
+          text,
+          status: 'Queued',
+          createdAt,
+        });
+      }
+      if (items.length === 0) {
+        showToast('No students with parent phone numbers found in this class.', 'warn');
+        return 0;
+      }
+      setSmsQueue((q) => [...items, ...q]);
+      showToast(`Queued ${label} message for ${items.length} parents.`, 'ok');
+      say(`Homework message queued for ${items.length} parents.`);
+      logEvent('sms_queued', `Queued ${label} broadcast for ${items.length} parents`, {
+        classLabel: workbook.classLabel,
+        details: [{ text }],
+      });
+      return items.length;
+    },
+    [say, showToast, workbook.classLabel, workbook.sheets],
+  );
   const markSmsSent = useCallback(
     (id: string) => {
       const m = smsQueue.find((x) => x.id === id);
@@ -1429,6 +1496,7 @@ export function useShikshaStore() {
     exportXlsx,
     exportCsv,
     addManualSms,
+    queueClassBroadcast,
     markSmsSent,
     markAllSmsSent,
     deleteSms,

@@ -52,7 +52,7 @@ function createTestWorkbook(now: Date): Workbook {
 import { applyPlan, applyUndo } from './commit';
 import { levenshtein, matchName, similarity } from './fuzzy';
 import { coerceIntent } from './groqParser';
-import { detectCommand, parseLocal } from './localParser';
+import { detectCommand, parseLocal, stripWakePhrase } from './localParser';
 import { assessSignal } from './noise';
 import { buildParserContext } from './pipeline';
 import { applyFix, buildPlan, buildRoster } from './planner';
@@ -332,13 +332,21 @@ describe('guardrails', () => {
     expect(assessSignal('Ravi Kumar absent', 40, 0.3).reason).toBe('low-confidence');
     expect(assessSignal('Ravi Kumar absent', 40, 0.9).ok).toBe(true);
   });
-  it('recognises spoken control words', () => {
+  it('recognises spoken control words and wake phrases', () => {
     expect(detectCommand('Confirm')).toBe('confirm');
+    expect(detectCommand('Hey Shiksha, confirm')).toBe('confirm');
     expect(detectCommand('haan theek hai')).toBe('confirm');
     expect(detectCommand('confirm karo')).toBe('confirm');
     expect(detectCommand('Undo')).toBe('undo');
     expect(detectCommand('cancel karo')).toBe('cancel');
+    expect(detectCommand('send messages')).toBe('send_sms');
+    expect(detectCommand('SMS bhejo')).toBe('send_sms');
     expect(detectCommand('Ravi Kumar absent')).toBeNull();
+    expect(stripWakePhrase('Hey Shiksha, Ravi Kumar absent')).toEqual({ woke: true, remainder: 'Ravi Kumar absent' });
+    expect(stripWakePhrase('Hey Shiksha')).toEqual({ woke: true, remainder: '' });
+    expect(stripWakePhrase('Shiksha')).toEqual({ woke: true, remainder: '' });
+    expect(stripWakePhrase('Shiksha absent')).toEqual({ woke: false, remainder: 'Shiksha absent' });
+    expect(stripWakePhrase('Ravi Kumar absent')).toEqual({ woke: false, remainder: 'Ravi Kumar absent' });
   });
 });
 

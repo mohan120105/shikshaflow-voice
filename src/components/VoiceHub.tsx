@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, ClipboardList, Info, LoaderCircle, Mic, Pencil, Play, Sparkles, Square, TriangleAlert, Undo2, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import { BookOpen, BookOpenCheck, ClipboardList, Info, LoaderCircle, Mic, Pencil, Play, Radio, Sparkles, Square, TriangleAlert, Undo2, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { matchName, rosterKey } from '../agent';
 import { DEMO_SCENARIOS, type DemoScenario } from '../data/demoScenarios';
 import { useNoiseMeter } from '../hooks/useNoiseMeter';
 import { shortTime } from '../lib/dates';
+import { speak } from '../lib/speech';
 import type { ShikshaStore } from '../store/useShikshaStore';
 import { useVoice, type HeardMeta } from '../voice/useVoice';
 import { ClassPlanCard } from './ClassPlanCard';
 import { DiffCard } from './DiffCard';
+import { LectureNotesCard } from './LectureNotesCard';
 import { ReadingCheck, type ReadingPreset } from './ReadingCheck';
 import { RiskCard } from './RiskCard';
 import { NoiseMeter } from './NoiseMeter';
@@ -50,7 +52,8 @@ export function VoiceHub({
   readingRequest: (ReadingPreset & { nonce: number }) | null;
 }) {
   const { settings, staged, plan, banner, busy, undoStack, workbook } = store;
-  const [mode, setMode] = useState<'admin' | 'reading'>('admin');
+  const [mode, setMode] = useState<'admin' | 'reading' | 'lecture'>('admin');
+  const [liveMicNoise, setLiveMicNoise] = useState(false);
   const [readingPreset, setReadingPreset] = useState<ReadingPreset | null>(null);
   useEffect(() => {
     if (readingRequest) {
@@ -59,6 +62,7 @@ export function VoiceHub({
     }
   }, [readingRequest]);
   const [transcript, setTranscript] = useState('');
+  const [wakeMode, setWakeMode] = useState(false);
   const confidence = useRef<number | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef(transcript);
@@ -90,6 +94,10 @@ export function VoiceHub({
       setMode('reading');
       return;
     }
+    if (/\b(?:record|start|open)\s+(?:a\s+)?(?:lecture|class\s+notes|homework)\b|\blecture\s+notes\b/i.test(said)) {
+      setMode('lecture');
+      return;
+    }
     if (store.answerByVoice(said)) return;
     void store.runAgent(said, { noiseDb: db, confidence: conf });
   };
@@ -99,9 +107,11 @@ export function VoiceHub({
   const voice = useVoice({
     wisprKey: settings.wisprKey,
     micLang: settings.micLang,
+    wakeMode,
+    onWake: () => speak('Boliye', settings.muted),
     onText: (text, meta) => submitRef.current(text, meta.confidence, meta),
   });
-  const db = useNoiseMeter(settings.noisy, voice.phase === 'listening' || demo?.phase === 'listening');
+  const { db, liveActive } = useNoiseMeter(settings.noisy, voice.phase === 'listening' || demo?.phase === 'listening', liveMicNoise);
 
   // Keep the command box focused so the Wispr Flow desktop hotkey types into it - never stealing
   // focus from another field, and never popping the keyboard on touch screens.
@@ -148,15 +158,21 @@ export function VoiceHub({
       ? 'Listening… (demo)'
       : demo
         ? 'Hearing the teacher… (demo)'
-        : voice.phase === 'listening'
-          ? 'Listening… tap to stop'
-          : voice.phase === 'transcribing'
-            ? 'Wispr Flow is transcribing…'
-            : busy
-              ? 'Understanding…'
-              : staged
-                ? 'Say “confirm”, “cancel”, or answer the question'
-                : 'Tap and speak';
+        : voice.awake
+          ? 'Awake — speak your command…'
+          : voice.phase === 'listening' && wakeMode
+            ? 'Say “Hey Shiksha”… (tap to stop)'
+            : voice.phase === 'listening'
+              ? 'Listening… tap to stop'
+              : voice.phase === 'transcribing'
+                ? 'Wispr Flow is transcribing…'
+                : busy
+                  ? 'Understanding…'
+                  : staged
+                    ? 'Say “confirm”, “cancel”, or answer the question'
+                    : wakeMode
+                      ? 'Tap mic once to start “Hey Shiksha” wake mode'
+                      : 'Tap and speak';
 
   const heardBadge = (() => {
     if (!heard) return null;
@@ -174,11 +190,12 @@ export function VoiceHub({
   const extraChanges = store.extraPlans.some((e) => e.plan.mutations.length + e.plan.smsDrafts.length > 0);
 
   const modeTabs = (
-    <div className="grid grid-cols-2 gap-1 rounded-xl bg-white p-1 shadow-sm" role="tablist" aria-label="Mode">
+    <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1 shadow-sm" role="tablist" aria-label="Mode">
       {(
         [
           ['admin', 'Daily admin', <ClipboardList key="a" size={16} aria-hidden />],
-          ['reading', 'Reading check', <BookOpen key="r" size={16} aria-hidden />],
+          ['lecture', 'Lecture & HW', <BookOpenCheck key="l" size={16} aria-hidden />],
+          ['reading', 'Reading', <BookOpen key="r" size={16} aria-hidden />],
         ] as const
       ).map(([id, label, icon]) => (
         <button
@@ -187,7 +204,7 @@ export function VoiceHub({
           role="tab"
           aria-selected={mode === id}
           onClick={() => setMode(id)}
-          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-sm font-bold ${mode === id ? 'bg-ink text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold sm:text-sm ${mode === id ? 'bg-ink text-white' : 'text-slate-600 hover:bg-slate-100'}`}
         >
           {icon}
           {label}
@@ -195,6 +212,15 @@ export function VoiceHub({
       ))}
     </div>
   );
+
+  if (mode === 'lecture') {
+    return (
+      <div className="mx-auto w-full max-w-[480px] space-y-3 p-3 sm:p-4">
+        {modeTabs}
+        <LectureNotesCard store={store} onLoggedToDiary={() => setMode('admin')} />
+      </div>
+    );
+  }
 
   if (mode === 'reading') {
     return (
@@ -210,16 +236,35 @@ export function VoiceHub({
       {modeTabs}
       {/* ── Mic ─────────────────────────────────────────────── */}
       <section className="card flex flex-col items-center p-5" aria-label="Voice input">
-        <div className="mb-3 flex w-full items-center justify-between gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
-              voice.engine === 'wispr' ? 'bg-confirm-soft text-confirm-dark' : 'bg-warn-soft text-amber-900'
-            }`}
-            title={voice.engine === 'wispr' ? 'Speech is transcribed by the Wispr Flow API' : 'No Wispr Flow key yet - the mic uses browser speech'}
-          >
-            <Sparkles size={13} aria-hidden />
-            {voice.engine === 'wispr' ? 'Wispr Flow API' : 'Mock mode · add Wispr key'}
-          </span>
+        <div className="mb-3 flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
+                voice.engine === 'wispr' ? 'bg-confirm-soft text-confirm-dark' : 'bg-warn-soft text-amber-900'
+              }`}
+              title={voice.engine === 'wispr' ? 'Speech is transcribed by the Wispr Flow API' : 'No Wispr Flow key yet - the mic uses browser speech'}
+            >
+              <Sparkles size={13} aria-hidden />
+              {voice.engine === 'wispr' ? 'Wispr Flow API' : 'Mock mode · add Wispr key'}
+            </span>
+            {voice.browserSupported && (
+              <button
+                type="button"
+                onClick={() => {
+                  voice.stop();
+                  setWakeMode((w) => !w);
+                }}
+                aria-pressed={wakeMode}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold transition-colors ${
+                  wakeMode ? 'border-ink bg-ink text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+                title="Hands-free wake word: tap mic once, then say 'Hey Shiksha' before any command"
+              >
+                <Radio size={13} aria-hidden />
+                {wakeMode ? 'Wake: “Hey Shiksha” ON' : 'Wake mode'}
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => store.updateSettings({ muted: !settings.muted })}
@@ -271,7 +316,14 @@ export function VoiceHub({
           </p>
         )}
         <div className="mt-4 w-full">
-          <NoiseMeter db={db} noisy={settings.noisy} onToggleNoisy={() => store.updateSettings({ noisy: !settings.noisy })} />
+          <NoiseMeter
+            db={db}
+            noisy={settings.noisy}
+            liveMic={liveMicNoise}
+            liveActive={liveActive}
+            onToggleNoisy={() => store.updateSettings({ noisy: !settings.noisy })}
+            onToggleLiveMic={() => setLiveMicNoise((v) => !v)}
+          />
         </div>
       </section>
 

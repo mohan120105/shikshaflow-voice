@@ -122,10 +122,27 @@ const CONFIRM_RE =
   /^(?:(?:ok|okay|haan|han|ha|yes|ji|theek hai|thik hai|sahi hai)\s+)*(?:confirm(?:ed)?|save|pakka|sahi hai|theek hai|thik hai|haan|han|yes|avunu|sare|done|ok|okay|update)(?:\s+(?:karo|kar do|kardo|cheyyi|cheyyandi|kijiye|please|hai|it|sheet|and update sheet|update sheet))*$/;
 const UNDO_RE = /^(?:undo|wapas|revert|venakki|galat)(?:\s+(?:lo|karo|kar do|hai|cheyyi|last commit|last|it|that))*$/;
 const CANCEL_RE = /^(?:cancel|radd|discard|nahi|no|vaddu|rehne do|chhodo)(?:\s+(?:karo|kar do|cheyyi|it|this))*$/;
+const SEND_SMS_RE =
+  /^(?:please\s+)?(?:send|dispatch|bhejo|bhej\s*do|pampu|pampandi)\s+(?:all\s+)?(?:queued\s+)?(?:sms|messages?|whatsapp|sandesham)(?:\s+(?:now|please|karo|kardo|cheyyi|cheyyandi))?$|^(?:sms|messages?|whatsapp)\s+(?:bhejo|bhej\s*do|pampu|pampandi|send)(?:\s+(?:karo|kardo|cheyyi|now|please))?$/;
 
-/** Recognises short spoken control words: "Confirm", "haan theek hai", "undo", "cancel karo". */
+const WAKE_PHRASE_RE =
+  /^(?:(?:hey|ok|okay|hello|hi|namaste|namaskaram)\s+shiksha(?:\s*flow)?|shiksha\s*flow|^shiksha$)[\s,.:;!?-]*/i;
+
+/**
+ * Detects a wake phrase at the start of a transcript (e.g. "Hey Shiksha, ...").
+ * Returns `woke: true` when present along with the remaining command text.
+ */
+export function stripWakePhrase(transcript: string): { woke: boolean; remainder: string } {
+  const trimmed = transcript.trim();
+  const match = WAKE_PHRASE_RE.exec(trimmed);
+  if (!match) return { woke: false, remainder: trimmed };
+  return { woke: true, remainder: trimmed.slice(match[0].length).trim() };
+}
+
+/** Recognises short spoken control words: "Confirm", "haan theek hai", "undo", "cancel karo", "send messages". */
 export function detectCommand(transcript: string): AgentCommand | null {
-  const text = transcript
+  const { remainder } = stripWakePhrase(transcript);
+  const text = remainder
     .toLowerCase()
     .replace(/[^a-z\s]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -134,6 +151,7 @@ export function detectCommand(transcript: string): AgentCommand | null {
   if (CONFIRM_RE.test(text)) return 'confirm';
   if (UNDO_RE.test(text)) return 'undo';
   if (CANCEL_RE.test(text)) return 'cancel';
+  if (SEND_SMS_RE.test(text)) return 'send_sms';
   return null;
 }
 

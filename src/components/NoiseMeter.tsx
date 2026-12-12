@@ -3,15 +3,18 @@ import { NOISE_REJECT_DB } from '../agent';
 interface NoiseMeterProps {
   db: number;
   noisy: boolean;
+  liveMic?: boolean;
+  liveActive?: boolean;
   onToggleNoisy: () => void;
+  onToggleLiveMic?: () => void;
 }
 
 const SEGMENTS = 18;
 const MIN_DB = 25;
 const MAX_DB = 95;
 
-/** Live ambient-noise meter (simulated) with the switch that turns the classroom noisy. */
-export function NoiseMeter({ db, noisy, onToggleNoisy }: NoiseMeterProps) {
+/** Live ambient-noise meter (simulated or real Web Audio mic) with classroom noise switch. */
+export function NoiseMeter({ db, noisy, liveMic = false, liveActive = false, onToggleNoisy, onToggleLiveMic }: NoiseMeterProps) {
   const lit = Math.round(((Math.min(MAX_DB, Math.max(MIN_DB, db)) - MIN_DB) / (MAX_DB - MIN_DB)) * SEGMENTS);
   const tooLoud = db >= NOISE_REJECT_DB;
   const state = tooLoud ? 'Too noisy' : db >= 55 ? 'Moderate' : 'Quiet';
@@ -19,8 +22,23 @@ export function NoiseMeter({ db, noisy, onToggleNoisy }: NoiseMeterProps) {
 
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="label">Ambient noise · simulated</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="label">Ambient noise · {liveActive ? 'live mic' : 'simulated'}</span>
+          {onToggleLiveMic && (
+            <button
+              type="button"
+              onClick={onToggleLiveMic}
+              aria-pressed={liveMic}
+              className={`rounded-full border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                liveActive ? 'border-confirm bg-confirm-soft text-confirm-dark' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+              }`}
+              title="Toggle real microphone dB reading via Web Audio API"
+            >
+              {liveMic ? 'Live Mic ON' : 'Use Live Mic'}
+            </button>
+          )}
+        </div>
         <span className={`text-sm font-bold tabular-nums ${tone}`} aria-live="off">
           {Math.round(db)} dB · {state}
         </span>
